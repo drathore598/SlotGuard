@@ -12,3 +12,11 @@ class ResourceAlreadyExistsError(SlotGuardError):
 
 class ResourceNotFoundError(SlotGuardError):
     """Raised when a requested resource does not exist."""
+
+
+class InactiveResourceError(SlotGuardError):
+    """Raised when booking an inactive resource."""
+
+
+class SlotConflictError(SlotGuardError):
+    """Raised when a requested slot overlaps an existing booking."""

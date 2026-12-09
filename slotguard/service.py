@@ -1,12 +1,16 @@
 import sqlite3
+import time
 
 from slotguard.db import transaction
 from slotguard.exceptions import (
+    InactiveResourceError,
     ResourceAlreadyExistsError,
     ResourceNotFoundError,
+    SlotConflictError,
     ValidationError,
 )
-from slotguard.models import Resource
+from slotguard.models import Booking, Resource
+from slotguard.rules import validate_window
 
 
 def _row_to_resource(row: sqlite3.Row) -> Resource:
@@ -57,3 +61,59 @@ def list_resources(
     sql += " ORDER BY id ASC;"
     rows = conn.execute(sql).fetchall()
     return [_row_to_resource(row) for row in rows]
+
+
+def _row_to_booking(row: sqlite3.Row) -> Booking:
+    """Convert a SQLite row into a Booking dataclass."""
+    return Booking(
+        id=int(row["id"]),
+        resource_id=int(row["resource_id"]),
+        user_id=str(row["user_id"]),
+        start_ts=int(row["start_ts"]),
+        end_ts=int(row["end_ts"]),
+        status=str(row["status"]),
+        created_at=int(row["created_at"]),
+    )
+
+
+def book_slot(
+    conn: sqlite3.Connection,
+    resource_id: int,
+    user_id: str,
+    start_ts: int,
+    end_ts: int,
+    *,
+    created_at: int | None = None,
+) -> Booking:
+    """Create a conflict-safe booking inside an immediate write lock."""
+    clean_user_id = user_id.strip()
+    if not clean_user_id:
+        raise ValidationError("User id must not be empty.")
+    validate_window(start_ts, end_ts)
+
+    timestamp = int(time.time()) if created_at is None else created_at
+    if timestamp < 0:
+        raise ValidationError("Timestamp must be non-negative.")
+
+    sql = (
+        "INSERT INTO bookings "
+        "(resource_id, user_id, start_ts, end_ts, created_at) "
+        "VALUES(?, ?, ?, ?, ?) "
+        "RETURNING id, resource_id, user_id, start_ts, end_ts, "
+        "status, created_at;"
+    )
+    try:
+        with transaction(conn):
+            resource = get_resource(conn, resource_id)
+            if not resource.is_active:
+                raise InactiveResourceError(f"Resource {resource_id} is inactive.")
+            row = conn.execute(
+                sql,
+                (resource_id, clean_user_id, start_ts, end_ts, timestamp),
+            ).fetchone()
+    except sqlite3.IntegrityError as exc:
+        if "SLOT_CONFLICT" in str(exc):
+            msg = f"Resource {resource_id} already booked in [{start_ts}, {end_ts})."
+            raise SlotConflictError(msg) from exc
+        raise
+    return _row_to_booking(row)
