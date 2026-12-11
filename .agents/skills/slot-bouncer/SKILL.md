@@ -23,7 +23,7 @@ description: >-
    - **Auto OOP-vs-Function Cues:** Flag at each step/review why a component stays a pure function, `dataclass`/`Pydantic` model, or stateful OOP class.
 
 ## Project Contracts
-- Pending initial contract lock (Step 2): resources, time-slot/booking tables, double-booking SQL constraints + transaction boundaries, and core service interface.
+- Locked: half-open UTC epoch `[start_ts, end_ts)`, overlap `a.start < b.end and a.end > b.start`, `resources` + `bookings`, partial index + `BEFORE INSERT`/`BEFORE UPDATE` triggers (`SLOT_CONFLICT`), `BEGIN IMMEDIATE` transactions, `@dataclass(frozen=True)` + pure rules + `db.py`/`service.py` functions.
 
 ## Two-Way Memory Sync
 1. Consult and autonomously update [brain.md](./references/brain.md) (`<1 KB`) on every completed step or contract change.
