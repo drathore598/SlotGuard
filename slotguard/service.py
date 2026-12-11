@@ -117,3 +117,40 @@ def book_slot(
             raise SlotConflictError(msg) from exc
         raise
     return _row_to_booking(row)
+
+
+def list_bookings(
+    conn: sqlite3.Connection,
+    resource_id: int | None = None,
+    *,
+    confirmed_only: bool = True,
+    start_ts: int | None = None,
+    end_ts: int | None = None,
+) -> list[Booking]:
+    """List bookings ordered by start time with optional filters."""
+    if (start_ts is None) != (end_ts is None):
+        raise ValidationError("Provide both start_ts and end_ts together.")
+    if start_ts is not None and end_ts is not None:
+        validate_window(start_ts, end_ts)
+    if resource_id is not None:
+        get_resource(conn, resource_id)
+
+    sql = (
+        "SELECT id, resource_id, user_id, start_ts, end_ts, "
+        "status, created_at FROM bookings"
+    )
+    clauses: list[str] = []
+    params: list[int] = []
+    if resource_id is not None:
+        clauses.append("resource_id = ?")
+        params.append(resource_id)
+    if confirmed_only:
+        clauses.append("status = 'CONFIRMED'")
+    if start_ts is not None and end_ts is not None:
+        clauses.append("start_ts < ? AND end_ts > ?")
+        params.extend((end_ts, start_ts))
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY start_ts ASC, id ASC;"
+    rows = conn.execute(sql, params).fetchall()
+    return [_row_to_booking(row) for row in rows]
