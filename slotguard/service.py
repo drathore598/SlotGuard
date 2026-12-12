@@ -3,6 +3,7 @@ import time
 
 from slotguard.db import transaction
 from slotguard.exceptions import (
+    BookingNotFoundError,
     InactiveResourceError,
     ResourceAlreadyExistsError,
     ResourceNotFoundError,
@@ -10,7 +11,7 @@ from slotguard.exceptions import (
     ValidationError,
 )
 from slotguard.models import Booking, Resource
-from slotguard.rules import validate_window
+from slotguard.rules import ensure_cancellable, validate_window
 
 
 def _row_to_resource(row: sqlite3.Row) -> Resource:
@@ -154,3 +155,29 @@ def list_bookings(
     sql += " ORDER BY start_ts ASC, id ASC;"
     rows = conn.execute(sql, params).fetchall()
     return [_row_to_booking(row) for row in rows]
+
+
+def get_booking(conn: sqlite3.Connection, booking_id: int) -> Booking:
+    """Fetch a single booking by primary key."""
+    sql = (
+        "SELECT id, resource_id, user_id, start_ts, end_ts, "
+        "status, created_at FROM bookings WHERE id = ?;"
+    )
+    row = conn.execute(sql, (booking_id,)).fetchone()
+    if row is None:
+        raise BookingNotFoundError(f"Booking {booking_id} not found.")
+    return _row_to_booking(row)
+
+
+def cancel_booking(conn: sqlite3.Connection, booking_id: int) -> Booking:
+    """Cancel a confirmed booking inside an immediate write lock."""
+    sql = (
+        "UPDATE bookings SET status = ? WHERE id = ? "
+        "RETURNING id, resource_id, user_id, start_ts, end_ts, "
+        "status, created_at;"
+    )
+    with transaction(conn):
+        booking = get_booking(conn, booking_id)
+        next_status = ensure_cancellable(booking.status)
+        row = conn.execute(sql, (next_status, booking_id)).fetchone()
+    return _row_to_booking(row)
