@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -16,17 +16,17 @@ CREATE TABLE IF NOT EXISTS bookings (
     user_id TEXT NOT NULL CHECK(length(trim(user_id)) > 0),
     start_ts INTEGER NOT NULL,
     end_ts INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'CONFIRMED' 
+    status TEXT NOT NULL DEFAULT 'CONFIRMED'
         CHECK (status IN ('CONFIRMED', 'CANCELLED')),
     created_at INTEGER NOT NULL, CHECK (end_ts > start_ts)
 );
 
-CREATE INDEX IF NOT EXISTS idx_bookings_confirmed_window 
-ON bookings(resource_id, start_ts, end_ts) 
+CREATE INDEX IF NOT EXISTS idx_bookings_confirmed_window
+ON bookings(resource_id, start_ts, end_ts)
 WHERE status = 'CONFIRMED';
 
-CREATE TRIGGER IF NOT EXISTS trg_bookings_no_overlap_insert 
-BEFORE INSERT ON bookings 
+CREATE TRIGGER IF NOT EXISTS trg_bookings_no_overlap_insert
+BEFORE INSERT ON bookings
 WHEN NEW.status = 'CONFIRMED'
 BEGIN
     SELECT RAISE(ABORT, 'SLOT_CONFLICT')
@@ -56,9 +56,15 @@ END;
 """
 
 
-def get_connection(db_path: str | Path) -> sqlite3.Connection:
+def get_connection(
+    db_path: str | Path,
+    *,
+    check_same_thread: bool = True,
+) -> sqlite3.Connection:
     """Open a SQLite connection configured for explicit transactions."""
-    conn = sqlite3.connect(db_path, timeout=5.0, isolation_level=None)
+    conn = sqlite3.connect(
+        db_path, timeout=5.0, isolation_level=None, check_same_thread=check_same_thread
+    )
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA busy_timeout = 5000;")
@@ -71,7 +77,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
 
 
 @contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def transaction(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """Run operations inside an immediate write transaction."""
     conn.execute("BEGIN IMMEDIATE;")
     try:
