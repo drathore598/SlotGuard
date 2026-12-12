@@ -1,7 +1,7 @@
 import pytest
 
-from slotguard.exceptions import ValidationError
-from slotguard.rules import intervals_overlap, validate_window
+from slotguard.exceptions import BookingAlreadyCancelledError, ValidationError
+from slotguard.rules import ensure_cancellable, intervals_overlap, validate_window
 
 
 def test_validate_window_accepts_valid_interval() -> None:
@@ -50,3 +50,18 @@ def test_intervals_overlap_cases(
 def test_intervals_overlap_rejects_invalid_windows() -> None:
     with pytest.raises(ValidationError):
         intervals_overlap(200, 100, 150, 250)
+
+
+def test_ensure_cancellable_transitions_confirmed_to_cancelled() -> None:
+    assert ensure_cancellable("CONFIRMED") == "CANCELLED"
+
+
+def test_ensure_cancellable_rejects_already_cancelled() -> None:
+    with pytest.raises(BookingAlreadyCancelledError):
+        ensure_cancellable("CANCELLED")
+
+
+@pytest.mark.parametrize("status", ["", "PENDING", "confirmed"])
+def test_ensure_cancellable_rejects_unknown_status(status: str) -> None:
+    with pytest.raises(ValidationError):
+        ensure_cancellable(status)
