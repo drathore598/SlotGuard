@@ -20,3 +20,11 @@ class InactiveResourceError(SlotGuardError):
 
 class SlotConflictError(SlotGuardError):
     """Raised when a requested slot overlaps an existing booking."""
+
+
+class BookingNotFoundError(SlotGuardError):
+    """Raised when a requested booking does not exist."""
+
+
+class BookingAlreadyCancelledError(SlotGuardError):
+    """Raised when cancelling an already cancelled booking."""
